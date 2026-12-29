@@ -3189,6 +3189,10 @@ function questionForm() {
   bar.append(note, skip, submit);
   form.append(header, title, bar);
   let pages, current, open = !matchMedia("(max-width: 600px)").matches;
+  function range(group) {
+    const start = pages.indexOf(group.pages[0]) + 1;
+    return `${start}–${start + group.pages.length - 1}`;
+  }
   function update() {
     const group = current.group, index = pages.indexOf(current), last = current === group.pages.at(-1);
     const many = group.pages.length > 1, separate = groups.size > 1;
@@ -3212,13 +3216,22 @@ function questionForm() {
     advance.hidden = last;
     sendLabel.hidden = !last;
     submit.disabled = group.sending || !(last ? group.pages.every((p) => p.read()) : current.read());
-    if (separate && many) {
-      const start = pages.indexOf(group.pages[0]) + 1;
-      const range = `${start}–${start + group.pages.length - 1}`;
-      note.textContent = group.wait ? `Waiting for answers ${range}` : `Questions ${range}`;
-    } else if (group.wait) note.textContent = "Waiting for your answer.";
-    else if (many || separate) note.textContent = "";
-    else note.textContent = view.state?.busy ? "Still working. Answer when you can." : "Answer to continue from here.";
+    // The person can be editing a different group from the one holding up the turn.
+    const waiting = pages.find((p) => p.group.wait)?.group;
+    if (group.wait) {
+      note.textContent = separate && many ? `Waiting for answers ${range(group)}` : "Waiting for your answer.";
+    } else {
+      const prefix = separate && many ? [`Questions ${range(group)}`, " · "] : [];
+      if (!waiting) {
+        const status = view.state?.busy ? "Still working. Answer when you can." : "Answer to continue from here.";
+        note.replaceChildren(...prefix, status);
+      } else if (waiting.pages.length > 1) {
+        note.replaceChildren(...prefix, `Waiting for answers ${range(waiting)}`);
+      } else {
+        const number = pages.indexOf(waiting.pages[0]) + 1;
+        note.replaceChildren(...prefix, "Waiting for your answer", ` (${number} / ${pages.length})`);
+      }
+    }
   }
   function move(step) {
     const target = pages[pages.indexOf(current) + step];
