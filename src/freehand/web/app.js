@@ -3125,7 +3125,6 @@ function questionPage(q, index, draft) {
   const body = el("fieldset", "question-body"), options = q.options || [];
   const custom = el("input", "custom-answer");
   body.append(el("legend", "sr raw", q.title));
-  if (options.length >= 4) body.classList.add(options.length === 4 ? "four" : "many");
   const radios = options.map((text, i) => {
     const label = el("label", "answer-choice raw"), radio = el("input", "sr");
     radio.type = "radio";
@@ -3179,14 +3178,14 @@ function questionForm() {
     button.onclick = () => move(step);
   }
   pager.append(position, prev, next);
-  header.append(kicker, pager, toggle);
   const note = el("span", "question-label"), skip = el("button", "quiet");
   const submit = el("button", "btn ink"), advance = el("span", "", "Next"), sendLabel = el("span");
   advance.append(icon("chev"));
   submit.append(advance, sendLabel);
   skip.type = "button";
   submit.type = "submit";
-  bar.append(note, skip, submit);
+  header.append(kicker, pager, note, toggle);
+  bar.append(skip, submit);
   form.append(header, title, bar);
   let pages, current, open = !matchMedia("(max-width: 600px)").matches;
   function range(group) {
@@ -3198,7 +3197,7 @@ function questionForm() {
     const many = group.pages.length > 1, separate = groups.size > 1;
     form.dataset.id = group.id;
     form.classList.toggle("collapsed", !open);
-    bar.hidden = pager.hidden = kicker.hidden = title.hidden = !open;
+    bar.hidden = note.hidden = kicker.hidden = title.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
     toggle.title = open ? "Hide question" : current.title;
     toggle.setAttribute("aria-label", open ? "Hide question" : "Show question");

@@ -91,6 +91,39 @@ def test_question_survives_reload_and_answer_does_not_send_the_draft(tmp_path, i
         srv.close()
 
 
+def test_inline_questions_keep_choices_in_one_column_on_wide_screens(tmp_path, isolated_home, chrome_page):
+    page = chrome_page
+    page.set_viewport(1440, 900)
+    choices = ["CSV", "JSON", "XML", "YAML", "HTML", "PDF"]
+    questions = [{"title": "Format?", "options": choices[:4]}, {"title": "Fallback?", "options": choices}]
+    srv = FakeResponses([[call("request_user_input", 1, questions=questions, wait=True)], [say("Skipped.")]])
+    httpd = e2e._serve_page(tmp_path, srv, page)
+    try:
+        e2e._type(page, "Configure export")
+        e2e._press(page, "Enter", 13)
+        page.wait_for("!$('questions').hidden")
+        assert page.eval("$('questions').clientWidth >= 600")
+        for index, question in enumerate(questions):
+            if index:
+                page.eval("document.querySelector('.question-pager button:last-child').click()")
+            rows = page.eval("""[...document.querySelectorAll('.question-body:not([hidden]) .answer-choice')]
+                .map(row => {
+                    const {left, top, bottom} = row.getBoundingClientRect();
+                    return {left, top, bottom, text: row.querySelector('.answer-text')?.innerText};
+                })""")
+            assert [row["text"] for row in rows[:-1]] == question["options"]
+            assert all(a["left"] == b["left"] and a["bottom"] <= b["top"] for a, b in zip(rows, rows[1:]))
+        assert page.eval("document.querySelector('.question-head .question-label').innerText") == (
+            "Waiting for your answer."
+        )
+        page.eval("document.querySelector('.question-actions .quiet').click()")
+        page.wait_for("$('questions').hidden")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        srv.close()
+
+
 def test_sync_question_mirrors_another_tab_and_skips(tmp_path, isolated_home, chrome_page):
     question = call("request_user_input", 1, questions=[{"title": "Which name?"}], wait=True)
     srv = FakeResponses([[question], [say("Skipped it.")]])
