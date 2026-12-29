@@ -1194,6 +1194,7 @@
     "Theme, type and spacing. The theme follows you to every window.": "主题、文字与间距。主题会同步到每个窗口。",
     "There is no session yet": "还没有会话",
     "Thinking": "思考强度",
+    "Thinking (status)": "思考中",
     "This browser cannot show notifications.": "这个浏览器无法显示通知。",
     "This connection lists no models.": "该连接没有提供模型列表。",
     "This conversation and new ones": "当前会话及新会话",
@@ -1338,6 +1339,7 @@
     "Wrap diff lines": "差异自动换行",
     "Wrap long lines": "长行换行",
     "Write a skill": "编写技能",
+    "Writing": "正在回复",
     "Writing a reply": "正在写回复",
     "Yes, I trust this folder": "是，我信任这个文件夹",
     "Yesterday": "昨天",
@@ -1770,7 +1772,9 @@
     const saved = originals.get(node);
     const previous = saved?.[key];
     const source = previous?.value === current ? previous.source : current;
-    const value = source === null ? null : translate(source);
+    // The settings label “Thinking” names an effort level; the same word in a live row names an action.
+    const value = messages && source === "Thinking" && node.parentElement?.classList.contains("shimmer")
+      ? messages["Thinking (status)"] : source === null ? null : translate(source);
     if (source !== value) {
       if (!saved) originals.set(node, {});
       originals.get(node)[key] = { source, value };

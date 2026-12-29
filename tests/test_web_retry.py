@@ -37,8 +37,13 @@ def test_manual_retry_revives_only_the_last_fold_and_tracks_new_output(page):
     assert page.eval("Boolean(view.turnStart && log.querySelector('.turn.live .took').textContent)")
     page.eval("view.turnStart = Date.now() - 5000; tick()")
     assert page.eval("log.querySelector('.turn.live .took').textContent") == "5s"
+    clock = page.eval("view.turnStart")
+    line = "log.querySelector('.turn.live .shimmer').textContent"
+    show(page, {"type": "retry_end"})
+    assert page.eval(line) == "Thinking"
     show(page, {"type": "text", "delta": "Build passed", "buffered": True})
-    assert page.eval("log.querySelector('.turn.live .shimmer').textContent") == "Working"
+    assert page.eval(line) == "Writing"
+    assert page.eval("view.turnStart") == clock
     show(page, {"type": "turn_end", "status": "done", "at": 145})
     assert not page.eval("Boolean(log.querySelector('.turn.live'))")
     assert page.eval("log.querySelectorAll('.turn [data-kind=tool]').length") == 2
@@ -54,6 +59,10 @@ def test_manual_retry_survives_reload_and_can_fail_again_or_stop(page):
     show(page, {"type": "hello", "state": {"busy": True, "project": None, "cwd": "/work", "queued": []}})
     assert page.eval("log.querySelectorAll('.turn.live').length") == 1
     page.wait_for("log.querySelector('.turn.live .shimmer').textContent === '正在重试…'")
+    # The journal still ends at turn_resume when a response has begun but no text has arrived.
+    state = {"busy": True, "resuming": False, "project": None, "cwd": "/work", "queued": []}
+    page.eval(f"drawOpening({json.dumps({'history': history, 'state': state})})")
+    page.wait_for("log.querySelector('.turn.live .shimmer').textContent === '思考中'")
     show(page, history[2])
     assert page.eval("log.querySelectorAll('.receipt.err .again').length") == 1
     assert not page.eval("Boolean(log.querySelector('.turn.live'))")
@@ -88,6 +97,7 @@ def test_retry_removes_all_failed_blocks_and_preserves_completed_tools(page):
     show(page, {"type": "retry", "reason": "stream cut", "detail": "Unexpected end of stream",
                 "layer": "stream", "attempt": 1, "max_retries": 5, "wait_s": 10})
     page.wait_for("Boolean(log.querySelector('.retry-status'))")
+    assert page.eval("log.querySelector('.turn.live .shimmer').textContent") == "Retrying…"
     assert "Failed" not in page.eval("log.textContent")
     assert page.eval("log.querySelectorAll('[data-kind=tool]').length") == 1
     assert "1/5" in page.eval("log.querySelector('.retry-status').textContent")
@@ -188,6 +198,23 @@ def test_terminal_failure_discards_unaccepted_streamed_blocks(page):
         show(page, {"type": "turn_end", "status": status, "summary": "The provider rejected the response."})
         assert "Unaccepted" not in page.eval("log.textContent")
         assert "The provider rejected the response." in page.eval("log.querySelector('.receipt').textContent")
+
+
+def test_manual_retry_ends_on_first_response_event_before_text(tmp_path):
+    c = control.Controller(session.create(tmp_path, interactive=True), tmp_path)
+    try:
+        c.busy = True
+        c.observe("turn_resume", {})
+        c.observe("model_call", {"turn": 2})
+        assert c.doing == {"kind": "retrying"} and c.state()["resuming"]
+        c.observe("stream", {"event": "response.created", "data": {}})
+        assert c.buffer[-1]["type"] == "retry_end"
+        assert c.doing == {"kind": "thinking"} and not c.state()["resuming"]
+        c.observe("stream", {"event": "response.output_text.delta", "data": {"delta": "Hi"}})
+        assert c.doing == {"kind": "writing"}
+        assert sum(event["type"] == "retry_end" for event in c.buffer) == 1
+    finally:
+        c.closed = True
 
 
 def test_controller_snapshot_keeps_retry_until_progress_or_turn_end(tmp_path):
