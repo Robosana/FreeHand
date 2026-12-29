@@ -90,7 +90,7 @@ const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 const view = {
   cwd: undefined, overview: null, session: null, state: null, stream: null, text: null, tool: null,
   group: null, working: null, pendingRender: false, paced: new Set(), waiting: [], images: [], turnStart: 0,
-  label: "", workDescription: "", filter: "",
+  label: "", workDescription: "", resuming: false, filter: "",
   editing: null, popupItems: [], popupAt: 0, popupPick: null, drawer: null,
   userMessages: new Set(), sending: false, diag: [], sent: [], files: [], commands: [], sidebar: null,
   asks: new Map(),                 // what each request that did not wait asked, by its id: see lateReply
@@ -973,7 +973,7 @@ function liveIsModelText() {
 }
 
 function liveLabel() {
-  return view.state?.stopping ? "Stopping…" : liveDescription() || "Working";
+  return view.state?.stopping ? "Stopping…" : liveDescription() || (view.resuming ? "Retrying…" : "Working");
 }
 
 function addTool(name, args) {
@@ -1160,7 +1160,7 @@ function foldRun(nodes, took, live = false) {
   const lastOf = (selector) => all.reduce((at, node, i) => (node.matches(selector) ? i : at), -1);
   const work = lastOf(WORK);
   const answer = lastOf(".say:not(.think)");
-  const inside = live ? all.filter((n) => n.matches(WORK))
+  const inside = live ? all.filter((n) => n.matches(WORK) || n.parentNode === box?.lastChild)
     : work < 0 ? [] : all.slice(0, answer > work ? answer : work + 1)
       .filter((n) => !n.matches(".note:not(.viewed):not(.logline)"));
   if (!live && !inside.length) { box?.remove(); return; }   // a reply and nothing else
@@ -1209,6 +1209,25 @@ function foldLive() {
   const stick = nearBottom();
   foldRun(nodes, 0, true);
   if (stick) toBottom();
+}
+
+// A manual retry continues the same turn without another user message. Restore the folds that turn_end
+// closed, keeping the stretches before a follow-up or an answer to a question in the past.
+function resumeTurn() {
+  const root = view.replayRoot || log;
+  root.querySelector(".receipt .again")?.closest(".receipt").remove();
+  let latest = true;
+  for (let n = root.lastElementChild; n; n = n.previousElementSibling) {
+    if (n.matches(".turn")) n.classList.add(latest ? "live" : "part");
+    if (!n.matches(".you")) continue;
+    if (!n.matches(".queued") && !n.dataset.asked) break;
+    latest = false;
+  }
+  view.resuming = true;
+  if (view.replaying) return;
+  if (view.state && !view.state.busy) setState({ ...view.state, busy: true, stopping: false });
+  foldLive();
+  announce(freehandI18n.translate("Retrying…"));
 }
 
 // A message sent while the model worked comes in: the stretch before it is over, though the turn is not (part). It
@@ -1985,6 +2004,9 @@ function show(ev) {
     view.unseenContent = true;
     syncLatest();
   }
+  if (view.resuming && (CALL_THROUGH.has(ev.type) || ["user", "tool", "retry"].includes(ev.type))) {
+    view.resuming = false;
+  }
   if (view.retry && CALL_THROUGH.has(ev.type)) {
     if (ev.type === "retry_end" && !view.replaying) settleRetry(); else clearRetry();
   }
@@ -2098,10 +2120,7 @@ function showEvent(ev) {
       break;
     }
     case "turn_resume":
-      (view.replayRoot || log).querySelector(".receipt .again")?.closest(".receipt").remove();
-      if (!view.replaying && view.state && !view.state.busy) {
-        setState({ ...view.state, busy: true, stopping: false });
-      }
+      resumeTurn();
       break;
     case "model_call":
       view.replyTurn = ev.turn;
@@ -2384,7 +2403,8 @@ function withLinks(node, text) {
 function replay(history, busy, root) {
   if (root !== log) {
     Object.assign(view, { retry: null, callNodes: new Set(), text: null, tool: null, group: null, editing: null,
-      workDescription: "", paced: new Set(), userMessages: new Set(), sent: [], clock: 0, asks: new Map() });
+      workDescription: "", resuming: false, paced: new Set(), userMessages: new Set(), sent: [], clock: 0,
+      asks: new Map() });
   }
   view.replayRoot = root;
   view.replaying = true;
@@ -4650,7 +4670,7 @@ function clearSession(loading = false, going = null) {
   clearTimeout(view.retrySettle);
   Object.assign(view, { retry: null, callNodes: new Set(), session: null, stream: null, replayed: null,
     text: null, tool: null, group: null, waiting: [],
-                       userMessages: new Set(), sent: [], workDescription: "", asks: new Map() });
+                       userMessages: new Set(), sent: [], workDescription: "", resuming: false, asks: new Map() });
   bringDraft();
   setWorking(false);
   closeDrawer();
@@ -6819,11 +6839,14 @@ const tryAgain = guard(async (turn, button) => {
   if (atWork(view.state)) { toast("this waits until the model is done"); return; }
   const load = sessionLoad;
   button.disabled = true;
+  button.textContent = "Retrying…";
   try {
     await api(at("resume"), { turn });
     if (load === sessionLoad) input.focus();
-  } finally {
+  } catch (error) {
     button.disabled = false;
+    button.textContent = "Try again";
+    throw error;
   }
 }, true);
 

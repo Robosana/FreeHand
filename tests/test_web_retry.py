@@ -18,6 +18,62 @@ def show(page, event):
     page.eval(f"show({json.dumps(event)})")
 
 
+def test_manual_retry_revives_only_the_last_fold_and_tracks_new_output(page):
+    history = [
+        {"type": "user", "n": 0, "at": 100, "text": "Check this"},
+        {"type": "tool", "name": "bash", "args": {"command": "echo first"}, "ok": True, "output": "first"},
+        {"type": "user", "queued": True, "at": 110, "text": "Also check the build"},
+        {"type": "tool", "name": "bash", "args": {"command": "echo build"}, "ok": True, "output": "build"},
+        {"type": "turn_end", "status": "error", "turn": 0, "at": 140, "summary": "Connection lost"},
+    ]
+    page.eval(f"drawHistory({json.dumps(history)})")
+    show(page, {"type": "hello", "state": {"busy": False, "project": None, "cwd": "/work", "queued": []}})
+    assert "Worked for 30s" in page.eval("log.innerText")
+    show(page, {"type": "turn_resume"})
+    show(page, {"type": "model_call", "turn": 2})
+    assert page.eval("[...log.querySelectorAll('.turn > summary > span:first-child')].map(n => n.textContent)") == [
+        "Worked for 10s", "Retrying…"]
+    assert not page.eval("Boolean(log.querySelector('.receipt.err'))")
+    assert page.eval("Boolean(view.turnStart && log.querySelector('.turn.live .took').textContent)")
+    page.eval("view.turnStart = Date.now() - 5000; tick()")
+    assert page.eval("log.querySelector('.turn.live .took').textContent") == "5s"
+    show(page, {"type": "text", "delta": "Build passed", "buffered": True})
+    assert page.eval("log.querySelector('.turn.live .shimmer').textContent") == "Working"
+    show(page, {"type": "turn_end", "status": "done", "at": 145})
+    assert not page.eval("Boolean(log.querySelector('.turn.live'))")
+    assert page.eval("log.querySelectorAll('.turn [data-kind=tool]').length") == 2
+    assert page.eval("log.querySelector('.say.final').innerText.includes('Build passed')")
+
+
+def test_manual_retry_survives_reload_and_can_fail_again_or_stop(page):
+    history = [{"type": "user", "n": 0, "text": "Check this"},
+               {"type": "tool", "name": "bash", "args": {"command": "echo ok"}, "ok": True, "output": "ok"},
+               {"type": "turn_end", "status": "error", "turn": 0, "summary": "Connection lost"},
+               {"type": "turn_resume"}]
+    page.eval(f"drawHistory({json.dumps(history)}, true); freehandLanguage('zh')")
+    show(page, {"type": "hello", "state": {"busy": True, "project": None, "cwd": "/work", "queued": []}})
+    assert page.eval("log.querySelectorAll('.turn.live').length") == 1
+    page.wait_for("log.querySelector('.turn.live .shimmer').textContent === '正在重试…'")
+    show(page, history[2])
+    assert page.eval("log.querySelectorAll('.receipt.err .again').length") == 1
+    assert not page.eval("Boolean(log.querySelector('.turn.live'))")
+    show(page, history[3])
+    show(page, {"type": "stopping"})
+    assert page.eval("log.querySelector('.turn.live .shimmer').dataset.label") == "Stopping…"
+    show(page, {"type": "turn_end", "status": "interrupted"})
+    assert not page.eval("Boolean(log.querySelector('.turn.live, .receipt.err'))")
+
+
+def test_manual_retry_button_shows_pending_request_and_recovers_on_rejection(page):
+    timeline.draw(page, [{"type": "user", "n": 0, "text": "Check this"},
+                         {"type": "turn_end", "status": "error", "turn": 0, "summary": "Connection lost"}])
+    page.eval("api = () => new Promise((_, reject) => window.rejectResume = reject); "
+              "log.querySelector('.again').click()")
+    assert page.eval("log.querySelector('.again:disabled').textContent") == "Retrying…"
+    page.eval("window.rejectResume(new Error('Offline'))")
+    page.wait_for("log.querySelector('.again:enabled')?.textContent === 'Try again'")
+
+
 def test_retry_removes_all_failed_blocks_and_preserves_completed_tools(page):
     begin(page)
     show(page, {"type": "tool_start", "name": "bash", "args": {"command": "echo checked"}})
