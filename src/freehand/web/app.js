@@ -970,7 +970,7 @@ function liveIsModelText() {
 function liveLabel() {
   if (view.state?.stopping) return "Stopping…";
   if (waitingForAnswer()) return "Waiting for your answer";
-  if (view.tool) return toolDescription(view.tool.args) || freehandI18n.tr("Using $1…", view.tool.name);
+  if (view.tool) return toolDescription(view.tool.args) || "Working";
   return view.phase;
 }
 
@@ -1022,7 +1022,7 @@ function addTool(name, args) {
   output.setAttribute("aria-label", "Command output");
   box.append(output);
   box.open = !description && !asked;       // the questions wait above the composer, not in this line
-  const tool = { name, box, output, status, args, asked, command: String(args.command ?? name), started: Date.now(),
+  const tool = { box, output, status, args, asked, command: String(args.command ?? name), started: Date.now(),
     at: view.clock, live: "" };
   return tool;
 }

@@ -230,9 +230,13 @@ def test_description_drives_live_status_without_reasoning_and_stops_cleanly(page
     for description in ("", 123, {"bad": "type"}, "  "):
         page.eval("show({type:'tool_start',name:'bash',args:{command:'printf test',description:"
                   + json.dumps(description) + "}})")
-        assert page.eval(f"{head}.textContent").startswith("Using bash…")
+        assert page.eval(f"{head}.querySelector('.shimmer').textContent") == "Working"
+        assert "printf test" in page.eval("log.querySelector('.turn.live .body').textContent")
         assert "检查回归测试" not in page.eval(f"{head}.textContent")
         page.eval("show({type:'tool_end',ok:true,status:'0.1s',output:'ok'})")
+    page.eval("show({type:'tool_start',name:'read_image',args:{}})")
+    assert page.eval(f"{head}.querySelector('.shimmer').textContent") == "Working"
+    page.eval("show({type:'tool_end',ok:true,status:'0.1s',output:'ok'})")
     page.eval("show({type:'tool_start',name:'bash',args:{command:'git diff',description:'复查最终改动'}})")
     assert "复查最终改动" in page.eval(f"{head}.textContent")
     assert "检查回归测试" not in page.eval(f"{head}.textContent")

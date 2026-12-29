@@ -933,8 +933,7 @@
       };
       const doingText = (d) => !d ? tr("Working in another window")
         : { thinking: "Thinking", writing: tr("Writing"),
-          retrying: tr("Retrying…"), compacting: tr("Compacting the context…"),
-          tool: tr("Using $1…", d.text) }[d.kind] || d.text || tr("Working…");
+          retrying: tr("Retrying…"), compacting: tr("Compacting the context…") }[d.kind] || tr("Working");
       const statusText = (s) => ({ replied: tr("Done"), error: tr("Failed"),
         failed: tr("Failed"), interrupted: tr("Interrupted") })[s.status]
         || (s.status ? s.status.replace(/_/g, " ") : tr("Idle"));
@@ -1024,12 +1023,10 @@
           const count = s.question_count === 1 ? tr("1 question") : tr("$1 questions", s.question_count);
           side.replaceChildren(count, icon("chev"));
         } else if (s.busy) {
-          // Use the command only while running a step with no description.
-          const d = s.doing, raw = d?.kind === "command" && !d.label;
-          now.className = "act-now" + (raw ? " cmd" : "");
-          now.replaceChildren(...(raw ? [icon("prompt"), el("code", "", d.text)]
-            : [el("span", d?.label ? "shimmer model-status" : "shimmer", d?.label || doingText(d))]));
-          now.title = raw ? d.text : d?.label || "";
+          const label = s.doing?.label;
+          now.className = "act-now";
+          now.replaceChildren(el("span", label ? "shimmer model-status" : "shimmer", label || doingText(s.doing)));
+          now.title = label || "";
           card.dataset.since = String(s.since || s.updated);
           side.replaceChildren(el("span", "act-clock", clock(Number(card.dataset.since))));
         } else {

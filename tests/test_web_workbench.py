@@ -495,7 +495,8 @@ def test_activity_shows_what_runs_and_reviewing_folds_cards_away_with_undo(clien
         page.wait_for("Boolean(document.querySelector('.act-card'))")
         # running: what it is doing now, and for how long
         assert page.eval("[...document.querySelectorAll('.act-card')].map(c => c.dataset.id)") == [run]
-        assert page.eval("document.querySelector('.act-now.cmd code').textContent") == "npm test -- --watch=false"
+        assert page.eval("document.querySelector('.act-now').textContent") == "Working"
+        assert not page.eval("document.querySelector('.act-now').title")
         assert page.eval("/^1:1\\d$/.test(document.querySelector('.act-clock').textContent)")
         assert page.eval("document.querySelector('.act-dot').classList.contains('working')")
         # stopping is a small square button named for a screen reader, there while the row is pointed at
